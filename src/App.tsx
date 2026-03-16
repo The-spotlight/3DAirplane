@@ -12,6 +12,7 @@ function App() {
     enemies,
     bullets,
     explosions,
+    powerUps,
     startGame,
     resetGame,
     togglePause
@@ -36,6 +37,7 @@ function App() {
               enemies={enemies}
               bullets={bullets}
               explosions={explosions}
+              powerUps={powerUps}
             />
             
             {/* UI 覆盖层 */}
