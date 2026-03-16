@@ -36,6 +36,27 @@ export interface Explosion {
   maxFrames: number
 }
 
+export type PowerUpType = 'shield' | 'power' | 'health' | 'speed' | 'clear'
+
+export interface PowerUp extends GameObject {
+  type: PowerUpType
+  rotation: number
+}
+
+export interface ActivePowerUp {
+  type: PowerUpType
+  remainingTime: number
+  duration: number
+}
+
+export interface PowerUpConfig {
+  shield: { duration: number; probability: number }
+  power: { duration: number; probability: number }
+  health: { healAmount: number; probability: number }
+  speed: { duration: number; multiplier: number; probability: number }
+  clear: { probability: number }
+}
+
 export interface GameState {
   score: number
   level: number

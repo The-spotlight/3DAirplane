@@ -1,4 +1,4 @@
-import { Position, Size, Player, Enemy, Bullet, Explosion, GameObject } from '../types/game'
+import { Position, Size, Player, Enemy, Bullet, Explosion, GameObject, PowerUp, PowerUpType, PowerUpConfig } from '../types/game'
 
 export const CANVAS_WIDTH = 800
 export const CANVAS_HEIGHT = 600
@@ -98,28 +98,101 @@ export function createExplosion(position: Position): Explosion {
 
 export function updatePlayerPosition(
   player: Player,
-  keys: Set<string>
+  keys: Set<string>,
+  speedMultiplier: number = 1
 ): void {
   const halfWidth = GAME_WIDTH / 2
   const halfHeight = GAME_HEIGHT / 2
   const halfDepth = GAME_DEPTH / 2
+  const actualSpeed = player.speed * speedMultiplier
   
   if (keys.has('ArrowLeft') || keys.has('a') || keys.has('A')) {
-    player.position.x = Math.max(-halfWidth + player.size.width / 2, player.position.x - player.speed)
+    player.position.x = Math.max(-halfWidth + player.size.width / 2, player.position.x - actualSpeed)
   }
   if (keys.has('ArrowRight') || keys.has('d') || keys.has('D')) {
-    player.position.x = Math.min(halfWidth - player.size.width / 2, player.position.x + player.speed)
+    player.position.x = Math.min(halfWidth - player.size.width / 2, player.position.x + actualSpeed)
   }
   if (keys.has('ArrowUp') || keys.has('w') || keys.has('W')) {
-    player.position.y = Math.min(halfHeight - player.size.height / 2, player.position.y + player.speed)
+    player.position.y = Math.min(halfHeight - player.size.height / 2, player.position.y + actualSpeed)
   }
   if (keys.has('ArrowDown') || keys.has('s') || keys.has('S')) {
-    player.position.y = Math.max(-halfHeight + player.size.height / 2, player.position.y - player.speed)
+    player.position.y = Math.max(-halfHeight + player.size.height / 2, player.position.y - actualSpeed)
   }
   if (keys.has('q') || keys.has('Q')) {
-    player.position.z = Math.max(-halfDepth, player.position.z - player.speed)
+    player.position.z = Math.max(-halfDepth, player.position.z - actualSpeed)
   }
   if (keys.has('e') || keys.has('E')) {
-    player.position.z = Math.min(halfDepth, player.position.z + player.speed)
+    player.position.z = Math.min(halfDepth, player.position.z + actualSpeed)
   }
+}
+
+// 道具配置
+export const POWER_UP_CONFIG: PowerUpConfig = {
+  shield: { duration: 5000, probability: 0.15 },
+  power: { duration: 8000, probability: 0.20 },
+  health: { healAmount: 30, probability: 0.25 },
+  speed: { duration: 6000, multiplier: 1.5, probability: 0.20 },
+  clear: { probability: 0.20 }
+}
+
+// 道具尺寸
+export const POWER_UP_SIZE: Size = { width: 2, height: 2 }
+
+// 创建道具
+export function createPowerUp(type: PowerUpType, position: Position): PowerUp {
+  return {
+    position: { ...position },
+    size: POWER_UP_SIZE,
+    speed: 0.5,
+    active: true,
+    type,
+    rotation: 0
+  }
+}
+
+// 随机生成道具类型
+export function getRandomPowerUpType(): PowerUpType | null {
+  const rand = Math.random()
+  let cumulative = 0
+  
+  const types: PowerUpType[] = ['shield', 'power', 'health', 'speed', 'clear']
+  
+  for (const type of types) {
+    cumulative += POWER_UP_CONFIG[type].probability
+    if (rand < cumulative) {
+      return type
+    }
+  }
+  
+  return null
+}
+
+// 更新道具位置和旋转
+export function updatePowerUp(powerUp: PowerUp): void {
+  powerUp.position.z += powerUp.speed
+  powerUp.rotation += 0.05
+}
+
+// 获取道具颜色
+export function getPowerUpColor(type: PowerUpType): number {
+  const colors: Record<PowerUpType, number> = {
+    shield: 0x00ffff,
+    power: 0xff6600,
+    health: 0x00ff00,
+    speed: 0xffff00,
+    clear: 0xff00ff
+  }
+  return colors[type]
+}
+
+// 获取道具名称
+export function getPowerUpName(type: PowerUpType): string {
+  const names: Record<PowerUpType, string> = {
+    shield: '护盾',
+    power: '火力增强',
+    health: '生命恢复',
+    speed: '速度提升',
+    clear: '全屏清除'
+  }
+  return names[type]
 }
