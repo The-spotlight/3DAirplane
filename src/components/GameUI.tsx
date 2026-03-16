@@ -1,4 +1,5 @@
 import { GameState, Player } from '../types/game'
+import { POWER_UP_CONFIGS } from '../utils/gameLogic'
 
 interface GameUIProps {
   gameState: GameState
@@ -51,6 +52,39 @@ export default function GameUI({ gameState, player }: GameUIProps) {
           </span>
         </div>
       </div>
+
+      {/* 激活的道具状态 */}
+      {gameState.activePowerUps.length > 0 && (
+        <div className="glass rounded-lg px-4 py-3 shadow-lg">
+          <div className="text-sm font-medium text-gray-700 mb-2">激活道具</div>
+          <div className="flex flex-wrap gap-2">
+            {gameState.activePowerUps.map((powerUp) => {
+              const config = POWER_UP_CONFIGS[powerUp.type]
+              const percentage = (powerUp.remainingTime / powerUp.maxTime) * 100
+              return (
+                <div
+                  key={powerUp.type}
+                  className="flex items-center gap-2 bg-white/50 rounded-lg px-3 py-2"
+                >
+                  <span className="text-xl">{config.icon}</span>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-medium text-gray-700">{config.name}</span>
+                    <div className="w-16 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-blue-400 to-purple-500 transition-all duration-100"
+                        style={{ width: `${percentage}%` }}
+                      />
+                    </div>
+                    <span className="text-xs text-gray-500">
+                      {(powerUp.remainingTime / 1000).toFixed(1)}s
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

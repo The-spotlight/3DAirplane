@@ -36,6 +36,29 @@ export interface Explosion {
   maxFrames: number
 }
 
+export type PowerUpType = 'shield' | 'firepower' | 'health' | 'speed' | 'clearAll'
+
+export interface PowerUpConfig {
+  type: PowerUpType
+  name: string
+  description: string
+  duration: number
+  dropChance: number
+  color: number
+  icon: string
+}
+
+export interface PowerUp extends GameObject {
+  type: PowerUpType
+  rotation: number
+}
+
+export interface ActivePowerUp {
+  type: PowerUpType
+  remainingTime: number
+  maxTime: number
+}
+
 export interface GameState {
   score: number
   level: number
@@ -43,4 +66,6 @@ export interface GameState {
   gameOver: boolean
   paused: boolean
   started: boolean
+  activePowerUps: ActivePowerUp[]
+  lastMilestone: number
 }
