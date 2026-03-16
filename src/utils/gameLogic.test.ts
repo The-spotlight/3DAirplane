@@ -5,14 +5,18 @@ import {
   createBullet,
   createExplosion,
   updatePlayerPosition,
+  createPowerUp,
   GAME_WIDTH,
   GAME_HEIGHT,
   GAME_DEPTH,
   ENEMY_SPEEDS,
   ENEMY_SCORES,
-  PLAYER_SPEED
+  PLAYER_SPEED,
+  POWER_UP_SIZES,
+  POWER_UP_DURATIONS,
+  POWER_UP_SPEED
 } from './gameLogic'
-import type { Player } from '../types/game'
+import type { Player, PowerUpType } from '../types/game'
 
 describe('gameLogic', () => {
   describe('checkCollision', () => {
@@ -142,7 +146,10 @@ describe('gameLogic', () => {
         speed: PLAYER_SPEED,
         active: true,
         health: 100,
-        maxHealth: 100
+        maxHealth: 100,
+        damageMultiplier: 1,
+        speedMultiplier: 1,
+        shielded: false
       }
       updatePlayerPosition(player, new Set(['ArrowRight', 'd', 'D']))
       expect(player.position.x).toBeLessThanOrEqual(halfW - player.size.width / 2)
@@ -155,7 +162,10 @@ describe('gameLogic', () => {
         speed: PLAYER_SPEED,
         active: true,
         health: 100,
-        maxHealth: 100
+        maxHealth: 100,
+        damageMultiplier: 1,
+        speedMultiplier: 1,
+        shielded: false
       }
       updatePlayerPosition(player, new Set(['ArrowLeft', 'a', 'A']))
       expect(player.position.x).toBeGreaterThanOrEqual(-halfW + player.size.width / 2)
@@ -168,7 +178,10 @@ describe('gameLogic', () => {
         speed: PLAYER_SPEED,
         active: true,
         health: 100,
-        maxHealth: 100
+        maxHealth: 100,
+        damageMultiplier: 1,
+        speedMultiplier: 1,
+        shielded: false
       }
       updatePlayerPosition(player, new Set(['ArrowUp']))
       expect(player.position.y).toBe(PLAYER_SPEED)
@@ -181,7 +194,10 @@ describe('gameLogic', () => {
         speed: PLAYER_SPEED,
         active: true,
         health: 100,
-        maxHealth: 100
+        maxHealth: 100,
+        damageMultiplier: 1,
+        speedMultiplier: 1,
+        shielded: false
       }
       updatePlayerPosition(player, new Set(['q']))
       expect(player.position.z).toBe(-PLAYER_SPEED)
@@ -196,6 +212,54 @@ describe('gameLogic', () => {
       expect(Math.floor(499 / 500) + 1).toBe(1)
       expect(Math.floor(500 / 500) + 1).toBe(2)
       expect(Math.floor(1000 / 500) + 1).toBe(3)
+    })
+  })
+
+  describe('createPowerUp', () => {
+    const powerUpTypes: PowerUpType[] = ['shield', 'doubleDamage', 'health', 'speed', 'clearAll']
+
+    it.each(powerUpTypes)('creates %s power-up with correct properties', (type) => {
+      const powerUp = createPowerUp(type)
+      expect(powerUp.type).toBe(type)
+      expect(powerUp.active).toBe(true)
+      expect(powerUp.speed).toBe(POWER_UP_SPEED)
+      expect(powerUp.size).toEqual(POWER_UP_SIZES[type])
+      expect(powerUp.rotation).toEqual({ x: 0, y: 0, z: 0 })
+    })
+
+    it('uses provided position when given', () => {
+      const position = { x: 5, y: 3, z: -10 }
+      const powerUp = createPowerUp('shield', position)
+      expect(powerUp.position).toEqual(position)
+    })
+
+    it('generates random position within game bounds when not provided', () => {
+      const powerUp = createPowerUp('health')
+      expect(powerUp.position.x).toBeGreaterThanOrEqual(-GAME_WIDTH / 2)
+      expect(powerUp.position.x).toBeLessThanOrEqual(GAME_WIDTH / 2)
+      expect(powerUp.position.y).toBeGreaterThanOrEqual(-GAME_HEIGHT / 2)
+      expect(powerUp.position.y).toBeLessThanOrEqual(GAME_HEIGHT / 2)
+    })
+  })
+
+  describe('POWER_UP_DURATIONS', () => {
+    it('instant effects have 0 duration', () => {
+      expect(POWER_UP_DURATIONS.health).toBe(0)
+      expect(POWER_UP_DURATIONS.clearAll).toBe(0)
+    })
+
+    it('duration effects have positive duration', () => {
+      expect(POWER_UP_DURATIONS.shield).toBeGreaterThan(0)
+      expect(POWER_UP_DURATIONS.doubleDamage).toBeGreaterThan(0)
+      expect(POWER_UP_DURATIONS.speed).toBeGreaterThan(0)
+    })
+
+    it('shield and speed have same duration', () => {
+      expect(POWER_UP_DURATIONS.shield).toBe(POWER_UP_DURATIONS.speed)
+    })
+
+    it('doubleDamage has longest duration', () => {
+      expect(POWER_UP_DURATIONS.doubleDamage).toBeGreaterThan(POWER_UP_DURATIONS.shield)
     })
   })
 })

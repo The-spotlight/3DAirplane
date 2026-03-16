@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { Player, Enemy, Bullet, Explosion } from '../types/game'
+import { Player, Enemy, Bullet, Explosion, PowerUp, PowerUpType } from '../types/game'
 import { gameLogger } from '../utils/logger'
 
 const MIN_CANVAS_WIDTH = 320
@@ -14,6 +14,7 @@ interface GameCanvasProps {
   enemies: Enemy[]
   bullets: Bullet[]
   explosions: Explosion[]
+  powerUps: PowerUp[]
   onInitError?: (message: string) => void
 }
 
@@ -38,6 +39,7 @@ export default function GameCanvas({
   enemies,
   bullets,
   explosions,
+  powerUps,
   onInitError
 }: GameCanvasProps) {
   const [initError, setInitError] = useState<string | null>(null)
@@ -50,15 +52,17 @@ export default function GameCanvas({
     enemies: Map<number, THREE.Group>
     bullets: Map<number, THREE.Group>
     explosions: Map<number, THREE.Group>
+    powerUps: Map<number, THREE.Group>
     clouds: THREE.Group[]
   }>({
     player: null,
     enemies: new Map(),
     bullets: new Map(),
     explosions: new Map(),
+    powerUps: new Map(),
     clouds: []
   })
-  const propsRef = useRef({ player, enemies, bullets, explosions })
+  const propsRef = useRef({ player, enemies, bullets, explosions, powerUps })
   const playerRotationRef = useRef({ pitch: 0, yaw: 0, roll: 0 })
 
   useEffect(() => {
@@ -531,8 +535,61 @@ export default function GameCanvas({
       return group
     }
 
+    const createPowerUpMesh = (type: PowerUpType) => {
+      const group = new THREE.Group()
+      
+      let color: number
+      let geometry: THREE.BufferGeometry
+      
+      switch (type) {
+        case 'shield':
+          color = 0x3b82f6
+          geometry = new THREE.TorusGeometry(1, 0.2, 8, 16)
+          break
+        case 'doubleDamage':
+          color = 0xf59e0b
+          geometry = new THREE.OctahedronGeometry(1, 0)
+          break
+        case 'health':
+          color = 0x10b981
+          geometry = new THREE.BoxGeometry(1, 1, 1)
+          break
+        case 'speed':
+          color = 0x8b5cf6
+          geometry = new THREE.ConeGeometry(0.8, 1.5, 8)
+          break
+        case 'clearAll':
+          color = 0xef4444
+          geometry = new THREE.DodecahedronGeometry(1, 0)
+          break
+        default:
+          color = 0xffffff
+          geometry = new THREE.SphereGeometry(1, 8, 8)
+      }
+      
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.5,
+        shininess: 100
+      }))
+      mesh.castShadow = true
+      group.add(mesh)
+      
+      const glowGeometry = new THREE.SphereGeometry(1.5, 8, 8)
+      const glowMaterial = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.2
+      })
+      const glow = new THREE.Mesh(glowGeometry, glowMaterial)
+      group.add(glow)
+      
+      return group
+    }
+
     // 更新props ref
-    propsRef.current = { player, enemies, bullets, explosions }
+    propsRef.current = { player, enemies, bullets, explosions, powerUps }
 
     // 动画循环
     let animationId: number
@@ -544,6 +601,7 @@ export default function GameCanvas({
       const currentEnemies = propsRef.current.enemies
       const currentBullets = propsRef.current.bullets
       const currentExplosions = propsRef.current.explosions
+      const currentPowerUps = propsRef.current.powerUps
 
       // 初始化玩家模型
       if (currentPlayer.active && !meshesRef.current.player) {
@@ -757,6 +815,39 @@ export default function GameCanvas({
         }
       })
 
+      // 更新道具
+      currentPowerUps.forEach((powerUp, index) => {
+        if (powerUp.active) {
+          let powerUpMesh = meshesRef.current.powerUps.get(index)
+          if (!powerUpMesh) {
+            powerUpMesh = createPowerUpMesh(powerUp.type)
+            scene.add(powerUpMesh)
+            meshesRef.current.powerUps.set(index, powerUpMesh)
+          }
+          powerUpMesh.position.set(powerUp.position.x, powerUp.position.y, powerUp.position.z)
+          powerUpMesh.rotation.x = powerUp.rotation.x
+          powerUpMesh.rotation.y = powerUp.rotation.y
+          powerUpMesh.rotation.z = powerUp.rotation.z
+          powerUpMesh.scale.setScalar(1 + Math.sin(Date.now() * 0.005) * 0.1)
+        } else {
+          const powerUpMesh = meshesRef.current.powerUps.get(index)
+          if (powerUpMesh) {
+            scene.remove(powerUpMesh)
+            powerUpMesh.traverse((child) => {
+              if (child instanceof THREE.Mesh) {
+                child.geometry.dispose()
+                if (Array.isArray(child.material)) {
+                  child.material.forEach(m => m.dispose())
+                } else {
+                  child.material.dispose()
+                }
+              }
+            })
+            meshesRef.current.powerUps.delete(index)
+          }
+        }
+      })
+
       // 云层移动（增强3D空间感）
       meshesRef.current.clouds.forEach((cloud) => {
         cloud.position.z += 0.5
@@ -804,8 +895,8 @@ export default function GameCanvas({
 
   // 同步游戏对象状态
   useEffect(() => {
-    propsRef.current = { player, enemies, bullets, explosions }
-  }, [player, enemies, bullets, explosions])
+    propsRef.current = { player, enemies, bullets, explosions, powerUps }
+  }, [player, enemies, bullets, explosions, powerUps])
 
   if (initError) {
     return (

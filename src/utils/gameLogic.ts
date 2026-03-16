@@ -1,4 +1,4 @@
-import { Position, Size, Player, Enemy, Bullet, Explosion, GameObject } from '../types/game'
+import { Position, Size, Player, Enemy, Bullet, Explosion, GameObject, PowerUp, PowerUpType } from '../types/game'
 
 export const CANVAS_WIDTH = 800
 export const CANVAS_HEIGHT = 600
@@ -103,23 +103,66 @@ export function updatePlayerPosition(
   const halfWidth = GAME_WIDTH / 2
   const halfHeight = GAME_HEIGHT / 2
   const halfDepth = GAME_DEPTH / 2
+  const effectiveSpeed = player.speed * (player.speedMultiplier || 1)
   
   if (keys.has('ArrowLeft') || keys.has('a') || keys.has('A')) {
-    player.position.x = Math.max(-halfWidth + player.size.width / 2, player.position.x - player.speed)
+    player.position.x = Math.max(-halfWidth + player.size.width / 2, player.position.x - effectiveSpeed)
   }
   if (keys.has('ArrowRight') || keys.has('d') || keys.has('D')) {
-    player.position.x = Math.min(halfWidth - player.size.width / 2, player.position.x + player.speed)
+    player.position.x = Math.min(halfWidth - player.size.width / 2, player.position.x + effectiveSpeed)
   }
   if (keys.has('ArrowUp') || keys.has('w') || keys.has('W')) {
-    player.position.y = Math.min(halfHeight - player.size.height / 2, player.position.y + player.speed)
+    player.position.y = Math.min(halfHeight - player.size.height / 2, player.position.y + effectiveSpeed)
   }
   if (keys.has('ArrowDown') || keys.has('s') || keys.has('S')) {
-    player.position.y = Math.max(-halfHeight + player.size.height / 2, player.position.y - player.speed)
+    player.position.y = Math.max(-halfHeight + player.size.height / 2, player.position.y - effectiveSpeed)
   }
   if (keys.has('q') || keys.has('Q')) {
-    player.position.z = Math.max(-halfDepth, player.position.z - player.speed)
+    player.position.z = Math.max(-halfDepth, player.position.z - effectiveSpeed)
   }
   if (keys.has('e') || keys.has('E')) {
-    player.position.z = Math.min(halfDepth, player.position.z + player.speed)
+    player.position.z = Math.min(halfDepth, player.position.z + effectiveSpeed)
+  }
+}
+
+export const POWER_UP_SIZES: Record<PowerUpType, Size> = {
+  shield: { width: 2.5, height: 2.5 },
+  doubleDamage: { width: 2.5, height: 2.5 },
+  health: { width: 2.5, height: 2.5 },
+  speed: { width: 2.5, height: 2.5 },
+  clearAll: { width: 2.5, height: 2.5 }
+}
+
+export const POWER_UP_COLORS: Record<PowerUpType, number> = {
+  shield: 0x3b82f6,
+  doubleDamage: 0xef4444,
+  health: 0x10b981,
+  speed: 0xf59e0b,
+  clearAll: 0x8b5cf6
+}
+
+export const POWER_UP_DURATIONS: Record<PowerUpType, number> = {
+  shield: 10000,
+  doubleDamage: 15000,
+  health: 0,
+  speed: 10000,
+  clearAll: 0
+}
+
+export const POWER_UP_SPEED = 0.2
+
+export function createPowerUp(type: PowerUpType, position?: Position): PowerUp {
+  const size = POWER_UP_SIZES[type]
+  return {
+    position: position || {
+      x: (Math.random() - 0.5) * GAME_WIDTH,
+      y: (Math.random() - 0.5) * GAME_HEIGHT,
+      z: -GAME_DEPTH / 2 - size.height
+    },
+    size,
+    speed: POWER_UP_SPEED,
+    active: true,
+    type,
+    rotation: { x: 0, y: 0, z: 0 }
   }
 }
