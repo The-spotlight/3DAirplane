@@ -1,11 +1,29 @@
-import { GameState, Player } from '../types/game'
+import { GameState, Player, ActivePowerUp } from '../types/game'
+import { getPowerUpName } from '../utils/gameLogic'
 
 interface GameUIProps {
   gameState: GameState
   player: Player
+  activePowerUps?: ActivePowerUp[]
 }
 
-export default function GameUI({ gameState, player }: GameUIProps) {
+const POWER_UP_ICONS: Record<string, string> = {
+  shield: '🛡️',
+  power: '⚡',
+  health: '❤️',
+  speed: '⚡',
+  clear: '💥'
+}
+
+const POWER_UP_COLORS: Record<string, string> = {
+  shield: 'from-cyan-400 to-cyan-500',
+  power: 'from-orange-400 to-orange-500',
+  health: 'from-green-400 to-green-500',
+  speed: 'from-yellow-400 to-yellow-500',
+  clear: 'from-purple-400 to-purple-500'
+}
+
+export default function GameUI({ gameState, player, activePowerUps = [] }: GameUIProps) {
   const healthPercentage = (player.health / player.maxHealth) * 100
 
   return (
@@ -51,6 +69,35 @@ export default function GameUI({ gameState, player }: GameUIProps) {
           </span>
         </div>
       </div>
+
+      {/* 激活的道具状态 */}
+      {activePowerUps.length > 0 && (
+        <div className="glass rounded-lg px-4 py-2 shadow-lg">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-medium text-gray-700">道具效果:</span>
+            {activePowerUps.map((powerUp, index) => {
+              const progress = (powerUp.remainingTime / powerUp.duration) * 100
+              return (
+                <div key={`${powerUp.type}-${index}`} className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-white/50">
+                    <span className="text-sm">{POWER_UP_ICONS[powerUp.type]}</span>
+                    <span className="text-xs font-medium text-gray-700">{getPowerUpName(powerUp.type)}</span>
+                    <div className="w-12 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full bg-gradient-to-r ${POWER_UP_COLORS[powerUp.type]} transition-all duration-100`}
+                        style={{ width: `${progress}%` }}
+                      />
+                    </div>
+                    <span className="text-xs text-gray-500 min-w-[2rem]">
+                      {Math.ceil(powerUp.remainingTime / 1000)}s
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -4,6 +4,12 @@ import {
   createEnemy,
   createBullet,
   createExplosion,
+  createPowerUp,
+  getRandomPowerUpType,
+  updatePowerUp,
+  getPowerUpColor,
+  getPowerUpName,
+  POWER_UP_CONFIG,
   updatePlayerPosition,
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -196,6 +202,111 @@ describe('gameLogic', () => {
       expect(Math.floor(499 / 500) + 1).toBe(1)
       expect(Math.floor(500 / 500) + 1).toBe(2)
       expect(Math.floor(1000 / 500) + 1).toBe(3)
+    })
+  })
+
+  describe('createPowerUp', () => {
+    it('creates power up with correct type and position', () => {
+      const pos = { x: 5, y: 5, z: 5 }
+      const powerUp = createPowerUp('shield', pos)
+      expect(powerUp.type).toBe('shield')
+      expect(powerUp.position).toEqual(pos)
+      expect(powerUp.active).toBe(true)
+      expect(powerUp.rotation).toBe(0)
+    })
+
+    it('creates all power up types', () => {
+      const types = ['shield', 'power', 'health', 'speed', 'clear'] as const
+      const pos = { x: 0, y: 0, z: 0 }
+      types.forEach(type => {
+        const powerUp = createPowerUp(type, pos)
+        expect(powerUp.type).toBe(type)
+      })
+    })
+  })
+
+  describe('getRandomPowerUpType', () => {
+    it('returns a valid power up type or null', () => {
+      const validTypes = ['shield', 'power', 'health', 'speed', 'clear']
+      for (let i = 0; i < 50; i++) {
+        const type = getRandomPowerUpType()
+        if (type !== null) {
+          expect(validTypes).toContain(type)
+        }
+      }
+    })
+
+    it('returns null when random value exceeds cumulative probability', () => {
+      let nullCount = 0
+      for (let i = 0; i < 1000; i++) {
+        if (getRandomPowerUpType() === null) {
+          nullCount++
+        }
+      }
+      expect(nullCount).toBeLessThan(100)
+    })
+  })
+
+  describe('updatePowerUp', () => {
+    it('updates power up position and rotation', () => {
+      const pos = { x: 0, y: 0, z: 0 }
+      const powerUp = createPowerUp('shield', pos)
+      const initialZ = powerUp.position.z
+      const initialRotation = powerUp.rotation
+
+      updatePowerUp(powerUp)
+
+      expect(powerUp.position.z).toBe(initialZ + powerUp.speed)
+      expect(powerUp.rotation).toBe(initialRotation + 0.05)
+    })
+  })
+
+  describe('getPowerUpColor', () => {
+    it('returns correct color for each power up type', () => {
+      expect(getPowerUpColor('shield')).toBe(0x00ffff)
+      expect(getPowerUpColor('power')).toBe(0xff6600)
+      expect(getPowerUpColor('health')).toBe(0x00ff00)
+      expect(getPowerUpColor('speed')).toBe(0xffff00)
+      expect(getPowerUpColor('clear')).toBe(0xff00ff)
+    })
+  })
+
+  describe('getPowerUpName', () => {
+    it('returns correct name for each power up type', () => {
+      expect(getPowerUpName('shield')).toBe('护盾')
+      expect(getPowerUpName('power')).toBe('火力增强')
+      expect(getPowerUpName('health')).toBe('生命恢复')
+      expect(getPowerUpName('speed')).toBe('速度提升')
+      expect(getPowerUpName('clear')).toBe('全屏清除')
+    })
+  })
+
+  describe('POWER_UP_CONFIG', () => {
+    it('has correct configuration for all power up types', () => {
+      expect(POWER_UP_CONFIG.shield.duration).toBe(5000)
+      expect(POWER_UP_CONFIG.shield.probability).toBeGreaterThan(0)
+
+      expect(POWER_UP_CONFIG.power.duration).toBe(8000)
+      expect(POWER_UP_CONFIG.power.probability).toBeGreaterThan(0)
+
+      expect(POWER_UP_CONFIG.health.healAmount).toBe(30)
+      expect(POWER_UP_CONFIG.health.probability).toBeGreaterThan(0)
+
+      expect(POWER_UP_CONFIG.speed.duration).toBe(6000)
+      expect(POWER_UP_CONFIG.speed.multiplier).toBe(1.5)
+      expect(POWER_UP_CONFIG.speed.probability).toBeGreaterThan(0)
+
+      expect(POWER_UP_CONFIG.clear.probability).toBeGreaterThan(0)
+    })
+
+    it('probabilities sum to approximately 1', () => {
+      const total =
+        POWER_UP_CONFIG.shield.probability +
+        POWER_UP_CONFIG.power.probability +
+        POWER_UP_CONFIG.health.probability +
+        POWER_UP_CONFIG.speed.probability +
+        POWER_UP_CONFIG.clear.probability
+      expect(total).toBeCloseTo(1, 1)
     })
   })
 })

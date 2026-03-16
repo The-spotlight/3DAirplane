@@ -12,6 +12,8 @@ function App() {
     enemies,
     bullets,
     explosions,
+    powerUps,
+    activePowerUps,
     startGame,
     resetGame,
     togglePause
@@ -24,7 +26,7 @@ function App() {
         <h1 className="text-4xl md:text-5xl font-bold mb-2 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent text-center">
           飞机大战
         </h1>
-        <p className="text-gray-600 text-center">使用方向键移动，空格键射击</p>
+        <p className="text-gray-600 text-center">使用方向键移动，空格键射击，收集道具增强能力</p>
       </header>
 
       {/* 游戏区域：占满剩余视窗，不产生滚动条 */}
@@ -36,11 +38,12 @@ function App() {
               enemies={enemies}
               bullets={bullets}
               explosions={explosions}
+              powerUps={powerUps}
             />
-            
+
             {/* UI 覆盖层 */}
             {gameState.started && !gameState.gameOver && (
-              <GameUI gameState={gameState} player={player} />
+              <GameUI gameState={gameState} player={player} activePowerUps={activePowerUps} />
             )}
 
             {/* 开始界面 */}

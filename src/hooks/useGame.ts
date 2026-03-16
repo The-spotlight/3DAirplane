@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Player, Enemy, Bullet, Explosion, GameState } from '../types/game'
+import { Player, Enemy, Bullet, Explosion, GameState, PowerUp, PowerUpType, ActivePowerUp } from '../types/game'
 import {
   PLAYER_SIZE,
   PLAYER_SPEED,
@@ -8,12 +8,18 @@ import {
   createEnemy,
   createBullet,
   createExplosion,
+  createPowerUp,
+  getRandomPowerUpType,
+  updatePowerUp,
   checkCollision,
-  updatePlayerPosition
+  updatePlayerPosition,
+  POWER_UP_CONFIG
 } from '../utils/gameLogic'
 import { gameLogger } from '../utils/logger'
 
 const DAMAGE_PER_HIT = 10
+const BASE_DROP_CHANCE = 0.15
+const MILESTONE_INTERVAL = 500
 
 const INITIAL_STATE: GameState = {
   score: 0,
@@ -38,14 +44,21 @@ export function useGame() {
   const [bullets, setBullets] = useState<Bullet[]>([])
   const [explosions, setExplosions] = useState<Explosion[]>([])
   const [keys, setKeys] = useState<Set<string>>(new Set())
+  const [powerUps, setPowerUps] = useState<PowerUp[]>([])
+  const [activePowerUps, setActivePowerUps] = useState<ActivePowerUp[]>([])
   
   const lastShotTime = useRef<number>(0)
   const enemySpawnTimer = useRef<number>(0)
   const animationFrameId = useRef<number>()
+  const lastMilestone = useRef<number>(0)
+  const speedMultiplier = useRef<number>(1)
+  const damageMultiplier = useRef<number>(1)
+  const isInvincible = useRef<boolean>(false)
 
   const shoot = useCallback(() => {
     const now = Date.now()
-    if (now - lastShotTime.current < 150) return // 限制射击频率
+    const fireRate = damageMultiplier.current > 1 ? 100 : 150
+    if (now - lastShotTime.current < fireRate) return
     
     lastShotTime.current = now
     const bulletPosition = {
@@ -53,7 +66,16 @@ export function useGame() {
       y: player.position.y,
       z: player.position.z
     }
-    setBullets(prev => [...prev, createBullet(bulletPosition, 'player')])
+    
+    if (damageMultiplier.current > 1) {
+      setBullets(prev => [
+        ...prev,
+        createBullet({ ...bulletPosition, x: bulletPosition.x - 0.5 }, 'player'),
+        createBullet({ ...bulletPosition, x: bulletPosition.x + 0.5 }, 'player')
+      ])
+    } else {
+      setBullets(prev => [...prev, createBullet(bulletPosition, 'player')])
+    }
   }, [player.position])
 
   const startGame = useCallback(() => {
@@ -70,8 +92,14 @@ export function useGame() {
     setEnemies([])
     setBullets([])
     setExplosions([])
+    setPowerUps([])
+    setActivePowerUps([])
     setKeys(new Set())
     enemySpawnTimer.current = 0
+    lastMilestone.current = 0
+    speedMultiplier.current = 1
+    damageMultiplier.current = 1
+    isInvincible.current = false
   }, [])
 
   const resetGame = useCallback(() => {
@@ -81,6 +109,83 @@ export function useGame() {
 
   const togglePause = useCallback(() => {
     setGameState(prev => ({ ...prev, paused: !prev.paused }))
+  }, [])
+
+  // 应用道具效果
+  const applyPowerUp = useCallback((type: PowerUpType) => {
+    gameLogger.info('useGame', 'power up collected', { type })
+    
+    switch (type) {
+      case 'shield':
+        isInvincible.current = true
+        setActivePowerUps(prev => [...prev, {
+          type,
+          remainingTime: POWER_UP_CONFIG.shield.duration,
+          duration: POWER_UP_CONFIG.shield.duration
+        }])
+        break
+      case 'power':
+        damageMultiplier.current = 2
+        setActivePowerUps(prev => [...prev, {
+          type,
+          remainingTime: POWER_UP_CONFIG.power.duration,
+          duration: POWER_UP_CONFIG.power.duration
+        }])
+        break
+      case 'health':
+        setPlayer(prev => ({
+          ...prev,
+          health: Math.min(prev.maxHealth, prev.health + POWER_UP_CONFIG.health.healAmount)
+        }))
+        break
+      case 'speed':
+        speedMultiplier.current = POWER_UP_CONFIG.speed.multiplier
+        setActivePowerUps(prev => [...prev, {
+          type,
+          remainingTime: POWER_UP_CONFIG.speed.duration,
+          duration: POWER_UP_CONFIG.speed.duration
+        }])
+        break
+      case 'clear':
+        setEnemies(prev => {
+          prev.forEach(enemy => {
+            if (enemy.active) {
+              setExplosions(exp => [...exp, createExplosion(enemy.position)])
+            }
+          })
+          return []
+        })
+        setGameState(prev => ({
+          ...prev,
+          score: prev.score + 100
+        }))
+        break
+    }
+  }, [])
+
+  // 生成道具
+  const spawnPowerUp = useCallback((position: { x: number; y: number; z: number }) => {
+    const type = getRandomPowerUpType()
+    if (type) {
+      setPowerUps(prev => [...prev, createPowerUp(type, position)])
+    }
+  }, [])
+
+  // 检查分数里程碑
+  const checkMilestone = useCallback((score: number) => {
+    const milestone = Math.floor(score / MILESTONE_INTERVAL) * MILESTONE_INTERVAL
+    if (milestone > lastMilestone.current && milestone > 0) {
+      lastMilestone.current = milestone
+      const type = getRandomPowerUpType()
+      if (type) {
+        setPowerUps(prev => [...prev, createPowerUp(type, {
+          x: (Math.random() - 0.5) * 40,
+          y: (Math.random() - 0.5) * 30,
+          z: -GAME_DEPTH / 2
+        })])
+        gameLogger.info('useGame', 'milestone power up spawned', { milestone, type })
+      }
+    }
   }, [])
 
   // 键盘事件处理（忽略重复触发的按键）
@@ -128,11 +233,34 @@ export function useGame() {
     }
 
     const gameLoop = () => {
-      // 更新玩家位置
+      // 更新玩家位置（应用速度加成）
       setPlayer(prev => {
         const newPlayer = { ...prev }
-        updatePlayerPosition(newPlayer, keys)
+        updatePlayerPosition(newPlayer, keys, speedMultiplier.current)
         return newPlayer
+      })
+
+      // 更新道具
+      setPowerUps(prev =>
+        prev
+          .map(powerUp => {
+            updatePowerUp(powerUp)
+            return powerUp
+          })
+          .filter(powerUp => powerUp.position.z < GAME_DEPTH / 2 && powerUp.active)
+      )
+
+      // 碰撞检测：玩家 vs 道具
+      setPowerUps(prevPowerUps => {
+        const newPowerUps = [...prevPowerUps]
+        for (let i = 0; i < newPowerUps.length; i++) {
+          const powerUp = newPowerUps[i]
+          if (powerUp.active && checkCollision(powerUp, player)) {
+            powerUp.active = false
+            applyPowerUp(powerUp.type)
+          }
+        }
+        return newPowerUps.filter(p => p.active)
       })
 
       // 生成敌人（根据等级调整生成频率和类型）
@@ -231,10 +359,16 @@ export function useGame() {
                 enemy.active = false
                 bullet.active = false
                 setExplosions(prev => [...prev, createExplosion(enemy.position)])
-                setGameState(prev => ({
-                  ...prev,
-                  score: prev.score + enemy.score
-                }))
+                setGameState(prev => {
+                  const newScore = prev.score + enemy.score
+                  return { ...prev, score: newScore }
+                })
+                
+                // 击败敌人时概率掉落道具
+                if (Math.random() < BASE_DROP_CHANCE) {
+                  spawnPowerUp(enemy.position)
+                }
+                
                 return false
               }
             }
@@ -246,22 +380,26 @@ export function useGame() {
         return prevBullets
       })
 
-      // 碰撞检测：敌人 vs 玩家（无无敌时间，每次碰撞都扣血）
+      // 碰撞检测：敌人 vs 玩家（护盾状态下无敌）
       setEnemies(prevEnemies => {
         for (const enemy of prevEnemies) {
           if (enemy.active && checkCollision(enemy, player)) {
             enemy.active = false
             setExplosions(prev => [...prev, createExplosion(enemy.position)])
-            setPlayer(prev => {
-              const newHealth = prev.health - DAMAGE_PER_HIT
-              const playerPos = prev.position
-              if (newHealth <= 0) {
-                gameLogger.info('useGame', 'game over', { score: gameState.score, level: gameState.level })
-                setGameState(prev => ({ ...prev, gameOver: true }))
-                setExplosions(prev => [...prev, createExplosion(playerPos)])
-              }
-              return { ...prev, health: Math.max(0, newHealth) }
-            })
+            
+            // 如果没有护盾，扣血
+            if (!isInvincible.current) {
+              setPlayer(prev => {
+                const newHealth = prev.health - DAMAGE_PER_HIT
+                const playerPos = prev.position
+                if (newHealth <= 0) {
+                  gameLogger.info('useGame', 'game over', { score: gameState.score, level: gameState.level })
+                  setGameState(prev => ({ ...prev, gameOver: true }))
+                  setExplosions(prev => [...prev, createExplosion(playerPos)])
+                }
+                return { ...prev, health: Math.max(0, newHealth) }
+              })
+            }
           }
         }
         return prevEnemies.filter(e => e.active)
@@ -283,6 +421,30 @@ export function useGame() {
         return { ...prev, level: newLevel }
       })
 
+      // 检查分数里程碑
+      checkMilestone(gameState.score)
+
+      // 更新激活的道具效果
+      setActivePowerUps(prev => {
+        const updated = prev
+          .map(powerUp => ({
+            ...powerUp,
+            remainingTime: powerUp.remainingTime - 16
+          }))
+          .filter(powerUp => powerUp.remainingTime > 0)
+        
+        // 检查是否有护盾或火力增强或速度提升过期
+        const hasShield = updated.some(p => p.type === 'shield')
+        const hasPower = updated.some(p => p.type === 'power')
+        const hasSpeed = updated.some(p => p.type === 'speed')
+        
+        isInvincible.current = hasShield
+        damageMultiplier.current = hasPower ? 2 : 1
+        speedMultiplier.current = hasSpeed ? POWER_UP_CONFIG.speed.multiplier : 1
+        
+        return updated
+      })
+
       animationFrameId.current = requestAnimationFrame(gameLoop)
     }
 
@@ -301,6 +463,8 @@ export function useGame() {
     enemies,
     bullets,
     explosions,
+    powerUps,
+    activePowerUps,
     startGame,
     resetGame,
     togglePause
