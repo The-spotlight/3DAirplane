@@ -1,4 +1,4 @@
-import { Position, Size, Player, Enemy, Bullet, Explosion, GameObject } from '../types/game'
+import { Position, Size, Player, Enemy, Bullet, Explosion, GameObject, PowerUp, PowerUpType, PowerUpConfig } from '../types/game'
 
 export const CANVAS_WIDTH = 800
 export const CANVAS_HEIGHT = 600
@@ -121,5 +121,161 @@ export function updatePlayerPosition(
   }
   if (keys.has('e') || keys.has('E')) {
     player.position.z = Math.min(halfDepth, player.position.z + player.speed)
+  }
+}
+
+export const POWER_UP_SIZE: Size = { width: 2.5, height: 2.5 }
+
+export const POWER_UP_CONFIGS: Record<PowerUpType, PowerUpConfig> = {
+  shield: {
+    type: 'shield',
+    name: '护盾',
+    description: '临时无敌',
+    duration: 8000,
+    dropChance: 0.12,
+    color: 0x00ffff,
+    icon: '🛡️'
+  },
+  firepower: {
+    type: 'firepower',
+    name: '火力增强',
+    description: '双倍伤害',
+    duration: 10000,
+    dropChance: 0.15,
+    color: 0xff4500,
+    icon: '🔥'
+  },
+  health: {
+    type: 'health',
+    name: '生命恢复',
+    description: '恢复30点生命',
+    duration: 0,
+    dropChance: 0.18,
+    color: 0x00ff00,
+    icon: '❤️'
+  },
+  speed: {
+    type: 'speed',
+    name: '速度提升',
+    description: '移动速度翻倍',
+    duration: 12000,
+    dropChance: 0.20,
+    color: 0xffff00,
+    icon: '⚡'
+  },
+  clearAll: {
+    type: 'clearAll',
+    name: '全屏清除',
+    description: '清除所有敌机',
+    duration: 0,
+    dropChance: 0.08,
+    color: 0xff00ff,
+    icon: '💥'
+  }
+}
+
+export function createPowerUp(position: Position, type?: PowerUpType): PowerUp {
+  const selectedType = type || selectRandomPowerUpType()
+  
+  if (!POWER_UP_CONFIGS[selectedType]) {
+    console.warn(`Invalid power-up type: ${selectedType}, falling back to health`)
+    return {
+      position: { x: position.x ?? 0, y: position.y ?? 0, z: position.z ?? 0 },
+      size: POWER_UP_SIZE,
+      speed: 0.3,
+      active: true,
+      type: 'health',
+      rotation: 0
+    }
+  }
+  
+  return {
+    position: { 
+      x: position.x ?? 0, 
+      y: position.y ?? 0, 
+      z: position.z ?? 0 
+    },
+    size: POWER_UP_SIZE,
+    speed: 0.3,
+    active: true,
+    type: selectedType,
+    rotation: 0
+  }
+}
+
+export function selectRandomPowerUpType(): PowerUpType {
+  const types = Object.keys(POWER_UP_CONFIGS) as PowerUpType[]
+  
+  if (types.length === 0) {
+    return 'health'
+  }
+  
+  const totalChance = types.reduce((sum, type) => {
+    const chance = POWER_UP_CONFIGS[type]?.dropChance
+    return sum + (typeof chance === 'number' && chance > 0 ? chance : 0)
+  }, 0)
+  
+  if (totalChance <= 0) {
+    return types[0] || 'health'
+  }
+  
+  let random = Math.random() * totalChance
+  
+  for (const type of types) {
+    const chance = POWER_UP_CONFIGS[type]?.dropChance ?? 0
+    random -= chance
+    if (random <= 0) {
+      return type
+    }
+  }
+  
+  return types[types.length - 1] || 'health'
+}
+
+export function shouldDropPowerUp(enemyType: 'normal' | 'fast' | 'boss'): boolean {
+  const dropChances: Record<string, number> = {
+    boss: 0.8,
+    fast: 0.25,
+    normal: 0.15
+  }
+  
+  const baseChance = dropChances[enemyType] ?? 0.1
+  return Math.random() < baseChance
+}
+
+export function checkMilestone(score: number, lastMilestone: number): { reached: boolean; newMilestone: number } {
+  const milestoneInterval = 500
+  
+  const safeScore = typeof score === 'number' && !isNaN(score) ? Math.max(0, score) : 0
+  const safeLastMilestone = typeof lastMilestone === 'number' && !isNaN(lastMilestone) ? Math.max(0, lastMilestone) : 0
+  
+  const newMilestone = Math.floor(safeScore / milestoneInterval) * milestoneInterval
+  return {
+    reached: newMilestone > safeLastMilestone,
+    newMilestone
+  }
+}
+
+export function validatePowerUpType(type: unknown): PowerUpType | null {
+  const validTypes: PowerUpType[] = ['shield', 'firepower', 'health', 'speed', 'clearAll']
+  if (typeof type === 'string' && validTypes.includes(type as PowerUpType)) {
+    return type as PowerUpType
+  }
+  return null
+}
+
+export function clampPosition(position: Position): Position {
+  const halfWidth = GAME_WIDTH / 2
+  const halfHeight = GAME_HEIGHT / 2
+  const halfDepth = GAME_DEPTH / 2
+  
+  const safeX = typeof position.x === 'number' && !isNaN(position.x) ? position.x : 0
+  const safeY = typeof position.y === 'number' && !isNaN(position.y) ? position.y : 0
+  const safeZ = typeof position.z === 'number' && !isNaN(position.z) ? position.z : 0
+  
+  return {
+    x: Math.max(-halfWidth, Math.min(halfWidth, safeX)),
+    y: Math.max(-halfHeight, Math.min(halfHeight, safeY)),
+    z: Math.max(-halfDepth, Math.min(halfDepth, safeZ))
   }
 }

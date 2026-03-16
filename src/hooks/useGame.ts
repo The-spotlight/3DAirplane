@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Player, Enemy, Bullet, Explosion, GameState } from '../types/game'
+import { Player, Enemy, Bullet, Explosion, GameState, PowerUp, PowerUpType } from '../types/game'
 import {
   PLAYER_SIZE,
   PLAYER_SPEED,
@@ -9,7 +9,11 @@ import {
   createBullet,
   createExplosion,
   checkCollision,
-  updatePlayerPosition
+  updatePlayerPosition,
+  createPowerUp,
+  shouldDropPowerUp,
+  checkMilestone,
+  POWER_UP_CONFIGS
 } from '../utils/gameLogic'
 import { gameLogger } from '../utils/logger'
 
@@ -21,7 +25,9 @@ const INITIAL_STATE: GameState = {
   lives: 3,
   gameOver: false,
   paused: false,
-  started: false
+  started: false,
+  activePowerUps: [],
+  lastMilestone: 0
 }
 
 export function useGame() {
@@ -37,11 +43,114 @@ export function useGame() {
   const [enemies, setEnemies] = useState<Enemy[]>([])
   const [bullets, setBullets] = useState<Bullet[]>([])
   const [explosions, setExplosions] = useState<Explosion[]>([])
+  const [powerUps, setPowerUps] = useState<PowerUp[]>([])
   const [keys, setKeys] = useState<Set<string>>(new Set())
   
   const lastShotTime = useRef<number>(0)
   const enemySpawnTimer = useRef<number>(0)
   const animationFrameId = useRef<number>()
+  const powerUpTimersRef = useRef<Map<PowerUpType, ReturnType<typeof setTimeout>>>(new Map())
+
+  const hasActivePowerUp = useCallback((type: PowerUpType): boolean => {
+    return gameState.activePowerUps.some(p => p.type === type)
+  }, [gameState.activePowerUps])
+
+  const getPlayerSpeed = useCallback((): number => {
+    return hasActivePowerUp('speed') ? PLAYER_SPEED * 2 : PLAYER_SPEED
+  }, [hasActivePowerUp])
+
+  const isPlayerInvincible = useCallback((): boolean => {
+    return hasActivePowerUp('shield')
+  }, [hasActivePowerUp])
+
+  const getDamageMultiplier = useCallback((): number => {
+    return hasActivePowerUp('firepower') ? 2 : 1
+  }, [hasActivePowerUp])
+
+  const applyPowerUp = useCallback((type: PowerUpType) => {
+    const config = POWER_UP_CONFIGS[type]
+    
+    if (!config) {
+      gameLogger.warn('useGame', 'invalid power-up type', { type })
+      return
+    }
+    
+    gameLogger.info('useGame', 'power-up collected', { type, name: config.name })
+
+    if (type === 'health') {
+      setPlayer(prev => ({
+        ...prev,
+        health: Math.min(prev.maxHealth, Math.max(0, prev.health + 30))
+      }))
+      return
+    }
+
+    if (type === 'clearAll') {
+      setEnemies(prev => {
+        const activeEnemies = prev.filter(e => e.active)
+        activeEnemies.forEach(enemy => {
+          setExplosions(exp => [...exp, createExplosion(enemy.position)])
+          setGameState(gs => ({ 
+            ...gs, 
+            score: gs.score + (enemy.score ?? 0) 
+          }))
+        })
+        return []
+      })
+      return
+    }
+
+    if (config.duration <= 0) {
+      gameLogger.warn('useGame', 'timed power-up has invalid duration', { type, duration: config.duration })
+      return
+    }
+
+    setGameState(prev => {
+      const existing = prev.activePowerUps.find(p => p.type === type)
+      if (existing) {
+        const existingTimer = powerUpTimersRef.current.get(type)
+        if (existingTimer) {
+          clearTimeout(existingTimer)
+        }
+        
+        const newTimer = setTimeout(() => {
+          setGameState(gs => ({
+            ...gs,
+            activePowerUps: gs.activePowerUps.filter(p => p.type !== type)
+          }))
+          powerUpTimersRef.current.delete(type)
+        }, config.duration)
+        
+        powerUpTimersRef.current.set(type, newTimer)
+        
+        return {
+          ...prev,
+          activePowerUps: prev.activePowerUps.map(p =>
+            p.type === type ? { ...p, remainingTime: config.duration, maxTime: config.duration } : p
+          )
+        }
+      }
+
+      const timer = setTimeout(() => {
+        setGameState(gs => ({
+          ...gs,
+          activePowerUps: gs.activePowerUps.filter(p => p.type !== type)
+        }))
+        powerUpTimersRef.current.delete(type)
+      }, config.duration)
+      
+      powerUpTimersRef.current.set(type, timer)
+
+      return {
+        ...prev,
+        activePowerUps: [...prev.activePowerUps, {
+          type,
+          remainingTime: config.duration,
+          maxTime: config.duration
+        }]
+      }
+    })
+  }, [])
 
   const shoot = useCallback(() => {
     const now = Date.now()
@@ -58,7 +167,7 @@ export function useGame() {
 
   const startGame = useCallback(() => {
     gameLogger.info('useGame', 'game started')
-    setGameState(prev => ({ ...prev, started: true, gameOver: false }))
+    setGameState(prev => ({ ...prev, started: true, gameOver: false, activePowerUps: [], lastMilestone: 0 }))
     setPlayer({
       position: { ...PLAYER_START_POSITION },
       size: PLAYER_SIZE,
@@ -70,8 +179,11 @@ export function useGame() {
     setEnemies([])
     setBullets([])
     setExplosions([])
+    setPowerUps([])
     setKeys(new Set())
     enemySpawnTimer.current = 0
+    powerUpTimersRef.current.forEach(timer => clearTimeout(timer))
+    powerUpTimersRef.current.clear()
   }, [])
 
   const resetGame = useCallback(() => {
@@ -130,7 +242,7 @@ export function useGame() {
     const gameLoop = () => {
       // 更新玩家位置
       setPlayer(prev => {
-        const newPlayer = { ...prev }
+        const newPlayer = { ...prev, speed: getPlayerSpeed() }
         updatePlayerPosition(newPlayer, keys)
         return newPlayer
       })
@@ -231,10 +343,18 @@ export function useGame() {
                 enemy.active = false
                 bullet.active = false
                 setExplosions(prev => [...prev, createExplosion(enemy.position)])
+                
+                const scoreToAdd = enemy.score * getDamageMultiplier()
                 setGameState(prev => ({
                   ...prev,
-                  score: prev.score + enemy.score
+                  score: prev.score + scoreToAdd
                 }))
+
+                // 道具掉落
+                if (shouldDropPowerUp(enemy.type)) {
+                  setPowerUps(prev => [...prev, createPowerUp(enemy.position)])
+                }
+                
                 return false
               }
             }
@@ -246,25 +366,76 @@ export function useGame() {
         return prevBullets
       })
 
-      // 碰撞检测：敌人 vs 玩家（无无敌时间，每次碰撞都扣血）
+      // 碰撞检测：敌人 vs 玩家
       setEnemies(prevEnemies => {
         for (const enemy of prevEnemies) {
           if (enemy.active && checkCollision(enemy, player)) {
-            enemy.active = false
-            setExplosions(prev => [...prev, createExplosion(enemy.position)])
-            setPlayer(prev => {
-              const newHealth = prev.health - DAMAGE_PER_HIT
-              const playerPos = prev.position
-              if (newHealth <= 0) {
-                gameLogger.info('useGame', 'game over', { score: gameState.score, level: gameState.level })
-                setGameState(prev => ({ ...prev, gameOver: true }))
-                setExplosions(prev => [...prev, createExplosion(playerPos)])
-              }
-              return { ...prev, health: Math.max(0, newHealth) }
-            })
+            if (!isPlayerInvincible()) {
+              enemy.active = false
+              setExplosions(prev => [...prev, createExplosion(enemy.position)])
+              setPlayer(prev => {
+                const newHealth = prev.health - DAMAGE_PER_HIT
+                const playerPos = prev.position
+                if (newHealth <= 0) {
+                  gameLogger.info('useGame', 'game over', { score: gameState.score, level: gameState.level })
+                  setGameState(prev => ({ ...prev, gameOver: true }))
+                  setExplosions(prev => [...prev, createExplosion(playerPos)])
+                }
+                return { ...prev, health: Math.max(0, newHealth) }
+              })
+            }
           }
         }
         return prevEnemies.filter(e => e.active)
+      })
+
+      // 更新道具位置和旋转
+      setPowerUps(prev =>
+        prev
+          .map(powerUp => ({
+            ...powerUp,
+            position: {
+              ...powerUp.position,
+              z: powerUp.position.z + powerUp.speed
+            },
+            rotation: powerUp.rotation + 0.03
+          }))
+          .filter(powerUp => {
+            const distance = Math.sqrt(
+              Math.pow(powerUp.position.x - player.position.x, 2) +
+              Math.pow(powerUp.position.y - player.position.y, 2) +
+              Math.pow(powerUp.position.z - player.position.z, 2)
+            )
+            return distance < GAME_DEPTH && powerUp.active
+          })
+      )
+
+      // 碰撞检测：道具 vs 玩家
+      setPowerUps(prevPowerUps => {
+        const newPowerUps = prevPowerUps.filter(powerUp => {
+          if (powerUp.active && checkCollision(powerUp, player)) {
+            applyPowerUp(powerUp.type)
+            return false
+          }
+          return true
+        })
+        return newPowerUps
+      })
+
+      // 检查分数里程碑
+      setGameState(prev => {
+        const milestone = checkMilestone(prev.score, prev.lastMilestone)
+        if (milestone.reached) {
+          gameLogger.info('useGame', 'milestone reached', { milestone: milestone.newMilestone })
+          // 在里程碑时生成道具
+          const milestonePowerUpPos = {
+            x: (Math.random() - 0.5) * 60,
+            y: (Math.random() - 0.5) * 40,
+            z: player.position.z - 50
+          }
+          setPowerUps(p => [...p, createPowerUp(milestonePowerUpPos)])
+        }
+        return { ...prev, lastMilestone: milestone.newMilestone }
       })
 
       // 更新爆炸动画
@@ -293,7 +464,26 @@ export function useGame() {
         cancelAnimationFrame(animationFrameId.current)
       }
     }
-  }, [gameState.started, gameState.paused, gameState.gameOver, keys, player])
+  }, [gameState.started, gameState.paused, gameState.gameOver, keys, player, getPlayerSpeed, isPlayerInvincible, getDamageMultiplier, applyPowerUp])
+
+  // 更新道具剩余时间
+  useEffect(() => {
+    if (!gameState.started || gameState.paused || gameState.gameOver) {
+      return
+    }
+
+    const updateInterval = setInterval(() => {
+      setGameState(prev => ({
+        ...prev,
+        activePowerUps: prev.activePowerUps.map(p => ({
+          ...p,
+          remainingTime: Math.max(0, p.remainingTime - 100)
+        }))
+      }))
+    }, 100)
+
+    return () => clearInterval(updateInterval)
+  }, [gameState.started, gameState.paused, gameState.gameOver])
 
   return {
     gameState,
@@ -301,6 +491,7 @@ export function useGame() {
     enemies,
     bullets,
     explosions,
+    powerUps,
     startGame,
     resetGame,
     togglePause

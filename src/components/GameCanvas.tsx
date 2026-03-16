@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { Player, Enemy, Bullet, Explosion } from '../types/game'
+import { Player, Enemy, Bullet, Explosion, PowerUp } from '../types/game'
+import { POWER_UP_CONFIGS } from '../utils/gameLogic'
 import { gameLogger } from '../utils/logger'
 
 const MIN_CANVAS_WIDTH = 320
@@ -14,6 +15,7 @@ interface GameCanvasProps {
   enemies: Enemy[]
   bullets: Bullet[]
   explosions: Explosion[]
+  powerUps: PowerUp[]
   onInitError?: (message: string) => void
 }
 
@@ -38,6 +40,7 @@ export default function GameCanvas({
   enemies,
   bullets,
   explosions,
+  powerUps,
   onInitError
 }: GameCanvasProps) {
   const [initError, setInitError] = useState<string | null>(null)
@@ -50,15 +53,17 @@ export default function GameCanvas({
     enemies: Map<number, THREE.Group>
     bullets: Map<number, THREE.Group>
     explosions: Map<number, THREE.Group>
+    powerUps: Map<number, THREE.Group>
     clouds: THREE.Group[]
   }>({
     player: null,
     enemies: new Map(),
     bullets: new Map(),
     explosions: new Map(),
+    powerUps: new Map(),
     clouds: []
   })
-  const propsRef = useRef({ player, enemies, bullets, explosions })
+  const propsRef = useRef({ player, enemies, bullets, explosions, powerUps })
   const playerRotationRef = useRef({ pitch: 0, yaw: 0, roll: 0 })
 
   useEffect(() => {
@@ -531,8 +536,93 @@ export default function GameCanvas({
       return group
     }
 
+    // 创建道具模型
+    const createPowerUpMesh = (type: PowerUp['type']) => {
+      const group = new THREE.Group()
+      const config = POWER_UP_CONFIGS[type]
+      const color = config.color
+
+      // 外层光晕
+      const glowGeometry = new THREE.SphereGeometry(1.2, 16, 16)
+      const glowMaterial = new THREE.MeshBasicMaterial({ 
+        color, 
+        transparent: true,
+        opacity: 0.3
+      })
+      const glow = new THREE.Mesh(glowGeometry, glowMaterial)
+      group.add(glow)
+
+      // 核心几何体 - 根据道具类型使用不同形状
+      let coreGeometry: THREE.BufferGeometry
+      switch (type) {
+        case 'shield':
+          // 护盾 - 八面体
+          coreGeometry = new THREE.OctahedronGeometry(0.8, 0)
+          break
+        case 'firepower':
+          // 火力 - 锥体（火焰形状）
+          coreGeometry = new THREE.ConeGeometry(0.6, 1.2, 8)
+          break
+        case 'health':
+          // 生命 - 球体
+          coreGeometry = new THREE.IcosahedronGeometry(0.7, 1)
+          break
+        case 'speed':
+          // 速度 - 菱形
+          coreGeometry = new THREE.OctahedronGeometry(0.8, 0)
+          break
+        case 'clearAll':
+          // 全屏清除 - 多面体
+          coreGeometry = new THREE.DodecahedronGeometry(0.7, 0)
+          break
+        default:
+          coreGeometry = new THREE.SphereGeometry(0.7, 16, 16)
+      }
+
+      const coreMaterial = new THREE.MeshStandardMaterial({ 
+        color, 
+        emissive: color,
+        emissiveIntensity: 1.5,
+        metalness: 0.5,
+        roughness: 0.2
+      })
+      const core = new THREE.Mesh(coreGeometry, coreMaterial)
+      group.add(core)
+
+      // 内层光环
+      const ringGeometry = new THREE.TorusGeometry(0.9, 0.1, 8, 32)
+      const ringMaterial = new THREE.MeshBasicMaterial({ 
+        color, 
+        transparent: true,
+        opacity: 0.6
+      })
+      const ring = new THREE.Mesh(ringGeometry, ringMaterial)
+      ring.rotation.x = Math.PI / 2
+      group.add(ring)
+
+      // 添加粒子效果
+      for (let i = 0; i < 6; i++) {
+        const particleGeometry = new THREE.SphereGeometry(0.15, 8, 8)
+        const particleMaterial = new THREE.MeshBasicMaterial({ 
+          color, 
+          transparent: true,
+          opacity: 0.8
+        })
+        const particle = new THREE.Mesh(particleGeometry, particleMaterial)
+        const angle = (i / 6) * Math.PI * 2
+        particle.position.set(
+          Math.cos(angle) * 1.5,
+          Math.sin(angle) * 1.5,
+          0
+        )
+        group.add(particle)
+      }
+
+      return group
+    }
+
     // 更新props ref
-    propsRef.current = { player, enemies, bullets, explosions }
+    propsRef.current = { player, enemies, bullets, explosions, powerUps }
 
     // 动画循环
     let animationId: number
@@ -544,6 +634,7 @@ export default function GameCanvas({
       const currentEnemies = propsRef.current.enemies
       const currentBullets = propsRef.current.bullets
       const currentExplosions = propsRef.current.explosions
+      const currentPowerUps = propsRef.current.powerUps
 
       // 初始化玩家模型
       if (currentPlayer.active && !meshesRef.current.player) {
@@ -757,6 +848,47 @@ export default function GameCanvas({
         }
       })
 
+      // 更新道具
+      currentPowerUps.forEach((powerUp, index) => {
+        if (powerUp.active) {
+          let powerUpMesh = meshesRef.current.powerUps.get(index)
+          if (!powerUpMesh) {
+            powerUpMesh = createPowerUpMesh(powerUp.type)
+            scene.add(powerUpMesh)
+            meshesRef.current.powerUps.set(index, powerUpMesh)
+          }
+          powerUpMesh.position.set(powerUp.position.x, powerUp.position.y, powerUp.position.z)
+          
+          // 道具旋转动画
+          powerUpMesh.rotation.y = powerUp.rotation
+          powerUpMesh.rotation.x = powerUp.rotation * 0.5
+          
+          // 上下浮动效果
+          const floatOffset = Math.sin(powerUp.rotation * 2) * 0.3
+          powerUpMesh.position.y += floatOffset
+          
+          // 光晕脉冲效果
+          const pulseScale = 1 + Math.sin(powerUp.rotation * 3) * 0.1
+          powerUpMesh.scale.setScalar(pulseScale)
+        } else {
+          const powerUpMesh = meshesRef.current.powerUps.get(index)
+          if (powerUpMesh) {
+            scene.remove(powerUpMesh)
+            powerUpMesh.traverse((child) => {
+              if (child instanceof THREE.Mesh) {
+                child.geometry.dispose()
+                if (Array.isArray(child.material)) {
+                  child.material.forEach(m => m.dispose())
+                } else {
+                  child.material.dispose()
+                }
+              }
+            })
+            meshesRef.current.powerUps.delete(index)
+          }
+        }
+      })
+
       // 云层移动（增强3D空间感）
       meshesRef.current.clouds.forEach((cloud) => {
         cloud.position.z += 0.5
@@ -804,8 +936,8 @@ export default function GameCanvas({
 
   // 同步游戏对象状态
   useEffect(() => {
-    propsRef.current = { player, enemies, bullets, explosions }
-  }, [player, enemies, bullets, explosions])
+    propsRef.current = { player, enemies, bullets, explosions, powerUps }
+  }, [player, enemies, bullets, explosions, powerUps])
 
   if (initError) {
     return (

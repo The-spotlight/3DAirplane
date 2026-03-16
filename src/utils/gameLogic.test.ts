@@ -10,9 +10,17 @@ import {
   GAME_DEPTH,
   ENEMY_SPEEDS,
   ENEMY_SCORES,
-  PLAYER_SPEED
+  PLAYER_SPEED,
+  createPowerUp,
+  selectRandomPowerUpType,
+  shouldDropPowerUp,
+  checkMilestone,
+  POWER_UP_CONFIGS,
+  POWER_UP_SIZE,
+  validatePowerUpType,
+  clampPosition
 } from './gameLogic'
-import type { Player } from '../types/game'
+import type { Player, PowerUpType } from '../types/game'
 
 describe('gameLogic', () => {
   describe('checkCollision', () => {
@@ -196,6 +204,259 @@ describe('gameLogic', () => {
       expect(Math.floor(499 / 500) + 1).toBe(1)
       expect(Math.floor(500 / 500) + 1).toBe(2)
       expect(Math.floor(1000 / 500) + 1).toBe(3)
+    })
+  })
+
+  describe('createPowerUp', () => {
+    it('creates power-up with specified type', () => {
+      const pos = { x: 10, y: 20, z: 30 }
+      const powerUp = createPowerUp(pos, 'shield')
+      expect(powerUp.type).toBe('shield')
+      expect(powerUp.position).toEqual(pos)
+      expect(powerUp.active).toBe(true)
+      expect(powerUp.rotation).toBe(0)
+      expect(powerUp.size).toEqual(POWER_UP_SIZE)
+    })
+
+    it('creates power-up with random type when type not specified', () => {
+      const pos = { x: 0, y: 0, z: 0 }
+      const validTypes: PowerUpType[] = ['shield', 'firepower', 'health', 'speed', 'clearAll']
+      
+      for (let i = 0; i < 50; i++) {
+        const powerUp = createPowerUp(pos)
+        expect(validTypes).toContain(powerUp.type)
+      }
+    })
+
+    it('creates independent power-up instances', () => {
+      const pos = { x: 5, y: 5, z: 5 }
+      const powerUp1 = createPowerUp(pos, 'health')
+      const powerUp2 = createPowerUp(pos, 'health')
+      
+      powerUp1.rotation = 10
+      expect(powerUp2.rotation).toBe(0)
+    })
+
+    it('creates power-up with correct speed', () => {
+      const powerUp = createPowerUp({ x: 0, y: 0, z: 0 }, 'speed')
+      expect(powerUp.speed).toBe(0.3)
+    })
+  })
+
+  describe('selectRandomPowerUpType', () => {
+    it('returns a valid power-up type', () => {
+      const validTypes: PowerUpType[] = ['shield', 'firepower', 'health', 'speed', 'clearAll']
+      
+      for (let i = 0; i < 100; i++) {
+        const type = selectRandomPowerUpType()
+        expect(validTypes).toContain(type)
+      }
+    })
+
+    it('distribution roughly matches configured probabilities', () => {
+      const iterations = 1000
+      const counts: Record<PowerUpType, number> = {
+        shield: 0,
+        firepower: 0,
+        health: 0,
+        speed: 0,
+        clearAll: 0
+      }
+      
+      for (let i = 0; i < iterations; i++) {
+        const type = selectRandomPowerUpType()
+        counts[type]++
+      }
+      
+      const totalChance = Object.values(POWER_UP_CONFIGS).reduce((sum, c) => sum + c.dropChance, 0)
+      
+      for (const type of Object.keys(counts) as PowerUpType[]) {
+        const expectedRatio = POWER_UP_CONFIGS[type].dropChance / totalChance
+        const actualRatio = counts[type] / iterations
+        expect(Math.abs(actualRatio - expectedRatio)).toBeLessThan(0.1)
+      }
+    })
+  })
+
+  describe('shouldDropPowerUp', () => {
+    it('boss has highest drop chance', () => {
+      let bossDrops = 0
+      for (let i = 0; i < 100; i++) {
+        if (shouldDropPowerUp('boss')) bossDrops++
+      }
+      expect(bossDrops).toBeGreaterThan(60)
+    })
+
+    it('fast enemy has medium drop chance', () => {
+      let fastDrops = 0
+      for (let i = 0; i < 100; i++) {
+        if (shouldDropPowerUp('fast')) fastDrops++
+      }
+      expect(fastDrops).toBeGreaterThan(10)
+      expect(fastDrops).toBeLessThan(50)
+    })
+
+    it('normal enemy has lowest drop chance', () => {
+      let normalDrops = 0
+      for (let i = 0; i < 100; i++) {
+        if (shouldDropPowerUp('normal')) normalDrops++
+      }
+      expect(normalDrops).toBeLessThan(30)
+    })
+  })
+
+  describe('checkMilestone', () => {
+    it('detects milestone at 500', () => {
+      const result = checkMilestone(500, 0)
+      expect(result.reached).toBe(true)
+      expect(result.newMilestone).toBe(500)
+    })
+
+    it('detects milestone at 1000', () => {
+      const result = checkMilestone(1000, 500)
+      expect(result.reached).toBe(true)
+      expect(result.newMilestone).toBe(1000)
+    })
+
+    it('no milestone when score unchanged', () => {
+      const result = checkMilestone(400, 0)
+      expect(result.reached).toBe(false)
+      expect(result.newMilestone).toBe(0)
+    })
+
+    it('no milestone when already passed', () => {
+      const result = checkMilestone(600, 500)
+      expect(result.reached).toBe(false)
+      expect(result.newMilestone).toBe(500)
+    })
+
+    it('handles zero score', () => {
+      const result = checkMilestone(0, 0)
+      expect(result.reached).toBe(false)
+      expect(result.newMilestone).toBe(0)
+    })
+
+    it('handles large scores', () => {
+      const result = checkMilestone(5000, 4500)
+      expect(result.reached).toBe(true)
+      expect(result.newMilestone).toBe(5000)
+    })
+  })
+
+  describe('POWER_UP_CONFIGS', () => {
+    it('all power-up types have valid configurations', () => {
+      const types: PowerUpType[] = ['shield', 'firepower', 'health', 'speed', 'clearAll']
+      
+      for (const type of types) {
+        const config = POWER_UP_CONFIGS[type]
+        expect(config.type).toBe(type)
+        expect(config.name).toBeTruthy()
+        expect(config.description).toBeTruthy()
+        expect(config.duration).toBeGreaterThanOrEqual(0)
+        expect(config.dropChance).toBeGreaterThan(0)
+        expect(config.dropChance).toBeLessThanOrEqual(1)
+        expect(config.color).toBeGreaterThan(0)
+        expect(config.icon).toBeTruthy()
+      }
+    })
+
+    it('instant effects have zero duration', () => {
+      expect(POWER_UP_CONFIGS.health.duration).toBe(0)
+      expect(POWER_UP_CONFIGS.clearAll.duration).toBe(0)
+    })
+
+    it('timed effects have positive duration', () => {
+      expect(POWER_UP_CONFIGS.shield.duration).toBeGreaterThan(0)
+      expect(POWER_UP_CONFIGS.firepower.duration).toBeGreaterThan(0)
+      expect(POWER_UP_CONFIGS.speed.duration).toBeGreaterThan(0)
+    })
+  })
+
+  describe('validatePowerUpType', () => {
+    it('returns type for valid power-up types', () => {
+      expect(validatePowerUpType('shield')).toBe('shield')
+      expect(validatePowerUpType('firepower')).toBe('firepower')
+      expect(validatePowerUpType('health')).toBe('health')
+      expect(validatePowerUpType('speed')).toBe('speed')
+      expect(validatePowerUpType('clearAll')).toBe('clearAll')
+    })
+
+    it('returns null for invalid types', () => {
+      expect(validatePowerUpType('invalid')).toBeNull()
+      expect(validatePowerUpType('')).toBeNull()
+      expect(validatePowerUpType(null)).toBeNull()
+      expect(validatePowerUpType(undefined)).toBeNull()
+      expect(validatePowerUpType(123)).toBeNull()
+      expect(validatePowerUpType({})).toBeNull()
+    })
+  })
+
+  describe('clampPosition', () => {
+    it('clamps position within game bounds', () => {
+      const pos = { x: 1000, y: 1000, z: 1000 }
+      const clamped = clampPosition(pos)
+      
+      expect(clamped.x).toBeLessThanOrEqual(GAME_WIDTH / 2)
+      expect(clamped.x).toBeGreaterThanOrEqual(-GAME_WIDTH / 2)
+      expect(clamped.y).toBeLessThanOrEqual(GAME_HEIGHT / 2)
+      expect(clamped.y).toBeGreaterThanOrEqual(-GAME_HEIGHT / 2)
+      expect(clamped.z).toBeLessThanOrEqual(GAME_DEPTH / 2)
+      expect(clamped.z).toBeGreaterThanOrEqual(-GAME_DEPTH / 2)
+    })
+
+    it('preserves valid positions', () => {
+      const pos = { x: 0, y: 0, z: 0 }
+      const clamped = clampPosition(pos)
+      expect(clamped).toEqual(pos)
+    })
+
+    it('handles negative values', () => {
+      const pos = { x: -1000, y: -1000, z: -1000 }
+      const clamped = clampPosition(pos)
+      
+      expect(clamped.x).toBe(-GAME_WIDTH / 2)
+      expect(clamped.y).toBe(-GAME_HEIGHT / 2)
+      expect(clamped.z).toBe(-GAME_DEPTH / 2)
+    })
+
+    it('handles undefined/null values gracefully', () => {
+      const pos = { x: undefined as unknown as number, y: null as unknown as number, z: NaN }
+      const clamped = clampPosition(pos)
+      
+      expect(clamped.x).toBe(0)
+      expect(clamped.y).toBe(0)
+      expect(clamped.z).toBe(0)
+    })
+  })
+
+  describe('edge cases', () => {
+    it('createPowerUp handles missing position properties', () => {
+      const pos = { x: undefined as unknown as number, y: undefined as unknown as number, z: undefined as unknown as number }
+      const powerUp = createPowerUp(pos, 'health')
+      
+      expect(powerUp.position.x).toBe(0)
+      expect(powerUp.position.y).toBe(0)
+      expect(powerUp.position.z).toBe(0)
+    })
+
+    it('checkMilestone handles NaN', () => {
+      const result = checkMilestone(NaN, NaN)
+      expect(result.reached).toBe(false)
+      expect(result.newMilestone).toBe(0)
+    })
+
+    it('checkMilestone handles negative scores', () => {
+      const result = checkMilestone(-100, 0)
+      expect(result.reached).toBe(false)
+      expect(result.newMilestone).toBe(0)
+    })
+
+    it('shouldDropPowerUp handles unknown enemy type', () => {
+      let drops = 0
+      for (let i = 0; i < 100; i++) {
+        if (shouldDropPowerUp('unknown' as 'normal')) drops++
+      }
+      expect(drops).toBeLessThan(30)
     })
   })
 })
